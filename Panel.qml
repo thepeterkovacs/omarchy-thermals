@@ -117,8 +117,11 @@ Panel {
             visible: !!root.host && root.host.hasData && !root.noSensors
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            implicitWidth: pillText.implicitWidth + Style.space(14)
-            implicitHeight: pillText.implicitHeight + Style.space(4)
+            // Padding around the dot + label as a whole, not just the label.
+            readonly property real padX: Style.space(10)
+            readonly property real padY: Style.space(4)
+            implicitWidth: pillRow.implicitWidth + padX * 2
+            implicitHeight: pillRow.implicitHeight + padY * 2
             width: implicitWidth
             height: implicitHeight
             radius: height / 2
@@ -127,8 +130,9 @@ Panel {
             border.color: Util.alpha(root.levelInfo.color, 0.45)
 
             Row {
+              id: pillRow
               anchors.centerIn: parent
-              spacing: Style.space(5)
+              spacing: Style.space(6)
               Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Style.space(5); height: width; radius: width / 2
