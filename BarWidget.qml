@@ -570,7 +570,7 @@ BarWidget {
     var cpu = fmt(cpuTemp), gpu = fmt(gpuHeadline)
     if (vertical) return cpu + "\n" + gpu
     if (!showIcons) return cpu + " " + gpu
-    return cpuGlyph + " " + cpu + "  " + gpuGlyph + " " + gpu
+    return cpuGlyph + " " + cpu + " " + gpuGlyph + " " + gpu
   }
 
   WidgetButton {
