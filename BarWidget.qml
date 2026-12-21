@@ -23,6 +23,10 @@ BarWidget {
   readonly property int refreshMs: clampInt(setting("interval", 3), 1, 60, 3) * 1000
   readonly property int cpuHot: clampInt(setting("cpuHot", 90), 40, 120, 90)
   readonly property int gpuHot: clampInt(setting("gpuHot", 95), 40, 120, 95)
+  // Optional CPU power limit in watts (e.g. 162 for a 7800X3D's PPT). The
+  // kernel doesn't expose it without root, so the CPU power gauge only
+  // draws when this is set.
+  readonly property int cpuPowerCap: clampInt(setting("cpuPowerCap", 0), 0, 1000, 0)
   // Headline readings this far below the threshold count as "warm".
   readonly property int warmMargin: 15
 
@@ -49,8 +53,7 @@ BarWidget {
   property real gpuMemCrit: -1
   property real gpuPower: -1       // W
   property real gpuPowerCap: -1    // W
-  property real gpuFan: -1         // RPM
-  property real gpuFanMax: -1      // RPM
+  property real cpuPower: -1       // W, socket power (AMD, via the iGPU's SMU)
   property string cpuChip: ""
   property string gpuChip: ""
 
@@ -324,7 +327,7 @@ BarWidget {
           edgeCrit: critOf(block["edge"]),
           juncCrit: critOf(block["junction"]),
           memCrit: critOf(block["mem"]),
-          power: -1, powerCap: -1, fan: -1, fanMax: -1
+          power: -1, powerCap: -1
         }
         // Intel GPUs typically expose a single "temp1" channel.
         if (info.edge < 0 && info.junc < 0) {
@@ -341,10 +344,6 @@ BarWidget {
             if (pw < 0) pw = fieldOf(ch, "power", "_input")
             if (pw >= 0) { info.power = pw; info.powerCap = fieldOf(ch, "power", "_cap") }
           }
-          if (info.fan < 0) {
-            var fan = fieldOf(ch, "fan", "_input")
-            if (fan >= 0) { info.fan = fan; info.fanMax = fieldOf(ch, "fan", "_max") }
-          }
         }
         if (info.edge < 0 && info.junc < 0) continue
 
@@ -356,9 +355,9 @@ BarWidget {
       }
 
       // ------------------------------------------------ everything else
-      // NVMe drives, motherboard, RAM, chipset — surface them in the panel
-      // under a friendly group. Network-adapter sensors are dropped; they
-      // add noise, not signal.
+      // NVMe drives, motherboard and RAM — surface them in the panel under a
+      // friendly group. Network adapters and anything unrecognised (USB
+      // controllers and the like) are dropped; they add noise, not signal.
       else if (!isNetworkChip(chip)) {
         var kind = shortChip(chip)
         var group = "Other", name = kind
@@ -367,6 +366,7 @@ BarWidget {
         else if (kind === "spd5118" || kind === "jc42") { group = "Memory"; name = "DIMM" }
         else if (kind.indexOf("nct") === 0 || kind.indexOf("it87") === 0) group = "Motherboard"
 
+        if (group === "Other") continue
         if (group === "Storage" || group === "Memory") {
           // One row per device: its composite/first channel. Drives also
           // report per-die "Sensor N" channels, which are noise at a glance.
@@ -380,21 +380,23 @@ BarWidget {
         } else {
           for (var ok in block) {
             if (ok === "Adapter") continue
-            push(chip + "/" + ok, group,
-                 group === "Motherboard" ? ok : kind + " · " + ok, block[ok])
+            push(chip + "/" + ok, group, ok, block[ok])
           }
         }
       }
     }
 
-    // Secondary GPUs (e.g. the iGPU beside a discrete card) as detail rows.
-    for (var gi = 0; gi < gpus.length; gi++) {
-      var g = gpus[gi]
-      if (g === gpu || rows.length >= root.maxRows) continue
-      var gt = g.junc >= 0 ? g.junc : g.edge
-      rows.push({ key: g.chip, group: "GPU", label: "", chip: g.chip, temp: gt,
-                  crit: g.junc >= 0 ? g.juncCrit : g.edgeCrit,
-                  peak: trackPeak(prevPeaks, peaks, g.chip, gt) })
+    // CPU power. On AMD the integrated GPU's "PPT" channel is the SMU's
+    // socket power for the whole package, readable without root (RAPL's
+    // energy counters are root-only). Secondary GPUs aren't listed otherwise.
+    var cpuPw = -1
+    if (cpuChipName.indexOf("k10temp") === 0 || cpuChipName.indexOf("zenpower") === 0) {
+      for (var gi = 0; gi < gpus.length; gi++) {
+        var g = gpus[gi]
+        if (g !== gpu && g.chip.indexOf("amdgpu") === 0 && g.junc < 0 && g.power >= 0) {
+          cpuPw = g.power; break
+        }
+      }
     }
 
     // Session peaks for the primary GPU's own channels.
@@ -414,8 +416,7 @@ BarWidget {
     root.gpuMemCrit = gpu ? gpu.memCrit : -1
     root.gpuPower = gpu ? gpu.power : -1
     root.gpuPowerCap = gpu ? gpu.powerCap : -1
-    root.gpuFan = gpu ? gpu.fan : -1
-    root.gpuFanMax = gpu ? gpu.fanMax : -1
+    root.cpuPower = cpuPw
     root.gpuHeadline = gpu ? (gpu.junc >= 0 ? gpu.junc : gpu.edge) : -1
     root.gpuChip = gpu ? gpu.chip : ""
     if (cpu >= 0) root.cpuPeak = Math.max(root.cpuPeak, cpu)
@@ -424,8 +425,8 @@ BarWidget {
     root.detailRows = rows
     root.hasData = true
 
-    // Resolve marketing names for every GPU once its PCI address is known.
-    for (var ni = 0; ni < gpus.length; ni++) root.requestGpuName(gpus[ni].chip)
+    // Resolve the card's marketing name once its PCI address is known.
+    if (gpu) root.requestGpuName(gpu.chip)
   }
 
   // --------------------------------------------------------- hardware names
@@ -441,10 +442,22 @@ BarWidget {
     return clampLabel(s.replace(/\s+/g, " ").trim())
   }
 
-  // `lspci -mm` line -> "NITRO+ RX 7900 XTX Vapor-X" / "Radeon 610M".
+  // Just the model: "NITRO+ RX 7900 XTX Vapor-X" -> "RX 7900 XTX",
+  // "GeForce RTX 4080 SUPER" -> "RTX 4080 SUPER". "" if none is found.
+  function gpuModel(s) {
+    var m = /\b(RX|RTX|GTX|Arc|Radeon)\s+[A-Z]{0,2}\d{3,4}[A-Z]{0,2}(\s+(XTX|XT|GRE|Ti|SUPER|Super|M))*\b/.exec(String(s || ""))
+    return m ? m[0] : ""
+  }
+
+  // `lspci -mm` line -> "RX 7900 XTX" / "Radeon 610M".
   // Prefers an unambiguous bracketed product name, then the board's own
-  // subsystem name, then the raw device string.
+  // subsystem name, then the raw device string; each trimmed to the model.
   function tidyGpuName(line) {
+    var n = tidyGpuNameFull(line)
+    return gpuModel(n) || n
+  }
+
+  function tidyGpuNameFull(line) {
     var fields = []
     var re = /"([^"]*)"/g, m
     while ((m = re.exec(String(line || ""))) !== null) fields.push(m[1])

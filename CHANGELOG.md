@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- CPU power draw in the Processor section (AMD socket power, read from the
+  integrated GPU's SMU without root). Set `cpuPowerCap` to show a gauge.
+
+### Changed
+
+- The GPU card shows just the model (*RX 7900 XTX*), and both headline
+  cards reserve one line for the name, so they're shorter.
+
+### Removed
+
+- GPU fan speed, secondary GPUs, and unrecognised sensors (e.g. USB
+  controllers) from the panel.
+
 ## [1.2.2]
 
 ### Fixed

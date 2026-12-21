@@ -13,8 +13,8 @@ temperatures at a glance, with a detailed thermal panel on click.
   - A *Normal / Warm / Hot* status pill.
   - Every other sensor as a row with a slim gauge scaled to that sensor's own
     critical point, plus its peak this session. Rows cover CPU cores/CCDs; GPU
-    hotspot, edge, and memory; GPU power and fan speed; secondary GPUs (e.g.
-    an iGPU); NVMe/SATA drives; DIMMs; and motherboard sensors.
+    hotspot, edge, and memory; CPU and GPU power draw; NVMe/SATA drives;
+    DIMMs; and motherboard sensors.
   - Readings close to their critical threshold are highlighted.
   - Press `R` to reset peaks, `Esc` to close.
 
@@ -69,7 +69,8 @@ All settings are optional and go on the widget's entry in
   "icons": false,
   "interval": 5,
   "cpuHot": 85,
-  "gpuHot": 90
+  "gpuHot": 90,
+  "cpuPowerCap": 162
 }
 ```
 
@@ -80,6 +81,7 @@ All settings are optional and go on the widget's entry in
 | `interval` | `3`         | Seconds between sensor reads (1–60)                  |
 | `cpuHot`   | `90`        | CPU °C that turns the bar urgent (warm 15° below)    |
 | `gpuHot`   | `95`        | GPU hotspot °C that turns the bar urgent             |
+| `cpuPowerCap` | unset    | CPU power limit in W; draws a gauge for CPU power    |
 
 Thresholds are always given in °C, whatever `unit` is set to.
 

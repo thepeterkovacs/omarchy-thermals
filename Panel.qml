@@ -202,7 +202,7 @@ Panel {
         // ---------------------------------------------------------- CPU
         Section {
           title: "Processor"
-          shown: root.rowsOf("CPU").length > 0
+          shown: root.rowsOf("CPU").length > 0 || (!!root.host && root.host.cpuPower >= 0)
 
           Repeater {
             model: root.rowsOf("CPU").length
@@ -214,6 +214,17 @@ Panel {
               fraction: root.tempFraction(r.temp, r.crit)
               hot: root.nearCrit(r.temp, r.crit)
             }
+          }
+
+          ReadingRow {
+            readonly property real watts: root.host ? root.host.cpuPower : -1
+            readonly property real cap: root.host ? root.host.cpuPowerCap : 0
+            visible: watts >= 0
+            label: "Power"
+            valueText: Math.round(watts) + " W"
+            fraction: cap > 0 ? watts / cap : 0
+            showBar: cap > 0
+            critText: cap > 0 ? "of " + Math.round(cap) + " W" : ""
           }
         }
 
@@ -251,36 +262,11 @@ Panel {
             showBar: cap > 0
             critText: cap > 0 ? "of " + Math.round(cap) + " W" : ""
           }
-
-          ReadingRow {
-            readonly property real rpm: root.host ? root.host.gpuFan : -1
-            readonly property real fanMax: root.host ? root.host.gpuFanMax : -1
-            visible: rpm >= 0
-            label: "Fan"
-            valueText: rpm > 0 ? String(Math.round(rpm)) : "Idle"
-            critText: rpm > 0 ? "rpm" : "0 rpm"
-            dimValue: rpm <= 0
-            fraction: fanMax > 0 ? rpm / fanMax : 0
-            showBar: fanMax > 0
-          }
-
-          // Other GPUs (an iGPU beside the discrete card).
-          Repeater {
-            model: root.rowsOf("GPU").length
-            delegate: ReadingRow {
-              readonly property var r: root.rowsOf("GPU")[index] || ({})
-              label: (root.host && r.chip && root.host.gpuNameFor(r.chip)) || "Secondary GPU"
-              valueText: root.full(r.temp)
-              peakText: root.short(r.peak)
-              fraction: root.tempFraction(r.temp, r.crit)
-              hot: root.nearCrit(r.temp, r.crit)
-            }
-          }
         }
 
         // -------------------------------------------- other sensor groups
         Repeater {
-          model: ["Storage", "Memory", "Motherboard", "Other"]
+          model: ["Storage", "Memory", "Motherboard"]
           delegate: Section {
             id: groupSection
             readonly property string group: modelData
@@ -504,12 +490,7 @@ Panel {
         text: card.name
         color: root.dim
         font.pixelSize: Style.font.bodySmall
-        wrapMode: Text.Wrap
-        maximumLineCount: 2
         elide: Text.ElideRight
-        // Always reserve two lines so both cards line up.
-        height: Math.ceil(nameMetrics.height * 2) + 2
-        FontMetrics { id: nameMetrics; font.family: root.family; font.pixelSize: Style.font.bodySmall }
       }
 
       Item { width: 1; height: Style.space(2) }
